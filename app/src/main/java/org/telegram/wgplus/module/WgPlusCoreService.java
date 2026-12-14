@@ -279,7 +279,7 @@ public class WgPlusCoreService extends Service {
             NativeBridgeLoader.ensureLoaded(appCtx, srcApk);
 
             if (KeepaliveBridgeListenerService.isConnected()) {
-                KeepaliveBridgeListenerService.syncBindings(appCtx);
+                KeepaliveBridgeListenerService.syncBindings();
             }
 
             boolean bridgeRunning = NativeBridgeLoader.isLoaded() && safeBridgeIsRunning();
