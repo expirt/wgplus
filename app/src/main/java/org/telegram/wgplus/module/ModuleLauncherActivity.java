@@ -45,6 +45,7 @@ public class ModuleLauncherActivity extends Activity {
     private volatile boolean mCleaningCache;
     private boolean mPendingPairingAfterNotifPermission;
     private boolean mContinuityExpanded = false;
+    private boolean mSettingsOpen = false;
     private boolean mGuideUserToggled = false;
     private boolean mGuideExpanded = true;
     private long mObservedActiveNoHsAtMs = 0L;
@@ -53,6 +54,12 @@ public class ModuleLauncherActivity extends Activity {
     private Runnable mLiveRefreshTicker;
     private ScrollView mScrollView;
     private android.database.ContentObserver mSyncObserver;
+    private final WgPlusCoreService.StateListener mCoreListener = (state, detail) ->
+            mUiHandler.post(() -> {
+                if (!mDestroyed) {
+                    renderScreen();
+                }
+            });
     private final WgTunnelStateMachine.Listener mStateListener = snap -> {
         if (mDestroyed) {
             return;
@@ -140,6 +147,7 @@ public class ModuleLauncherActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        WgPlusCoreService.addListener(mCoreListener);
         mSyncObserver = WgDialogWidgets.registerDebouncedSyncObserver(this, mUiHandler, () -> {
             if (!mDestroyed) {
                 renderScreen();
@@ -154,9 +162,21 @@ public class ModuleLauncherActivity extends Activity {
 
     @Override
     protected void onStop() {
+        WgPlusCoreService.removeListener(mCoreListener);
         WgDialogWidgets.unregisterSyncObserver(this, mSyncObserver);
         mSyncObserver = null;
         super.onStop();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (mSettingsOpen) {
+            mSettingsOpen = false;
+            renderScreen();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -281,42 +301,72 @@ public class ModuleLauncherActivity extends Activity {
 
         int padH = WgTheme.dp(this, 20);
 
-        // Minimal Icon-Free Top Bar
+        // Minimal Top Bar (tg-ws-proxy style: Title + Settings on Home, Back + Settings + Theme/Lang on Settings)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(padH, WgTheme.dp(this, 16), padH, WgTheme.dp(this, 14));
 
+        if (mSettingsOpen) {
+            Button backBtn = createHeaderChip(isAr ? "→ رجوع" : "← Back", theme);
+            backBtn.setContentDescription("wgplus_btn_back");
+            LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            setMarginEnd(backLp, WgTheme.dp(this, 10), isAr);
+            backBtn.setOnClickListener(v -> {
+                mSettingsOpen = false;
+                renderScreen();
+            });
+            topBar.addView(backBtn, backLp);
+        }
+
         TextView h1 = new TextView(this);
         styleText(h1, isAr, theme.textPrimary, 19f, true);
-        h1.setText(localizedTitle);
+        h1.setText(mSettingsOpen ? (isAr ? "الإعدادات" : "Settings") : localizedTitle);
         topBar.addView(h1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button themeToggle = createHeaderChip(WgStrings.themeToggleLabel(isAr, isDark), theme);
-        themeToggle.setContentDescription("wgplus_btn_theme");
-        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        setMarginStart(themeLp, WgTheme.dp(this, 6), isAr);
-        themeToggle.setOnClickListener(v -> {
-            WireGuardManager.setDarkTheme(this, !isDark);
-            renderScreen();
-        });
-        topBar.addView(themeToggle, themeLp);
+        if (!mSettingsOpen) {
+            Button settingsBtn = createHeaderChip(isAr ? "⚙ الإعدادات" : "⚙ Settings", theme);
+            settingsBtn.setContentDescription("wgplus_btn_settings");
+            LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            setMarginStart(setLp, WgTheme.dp(this, 6), isAr);
+            settingsBtn.setOnClickListener(v -> {
+                mSettingsOpen = true;
+                renderScreen();
+            });
+            topBar.addView(settingsBtn, setLp);
+        } else {
+            Button themeToggle = createHeaderChip(WgStrings.themeToggleLabel(isAr, isDark), theme);
+            themeToggle.setContentDescription("wgplus_btn_theme");
+            LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            setMarginStart(themeLp, WgTheme.dp(this, 6), isAr);
+            themeToggle.setOnClickListener(v -> {
+                WireGuardManager.setDarkTheme(this, !isDark);
+                renderScreen();
+            });
+            topBar.addView(themeToggle, themeLp);
 
-        Button langToggle = createHeaderChip(WgStrings.langToggleLabel(isAr), theme);
-        langToggle.setContentDescription("wgplus_btn_lang");
-        LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        setMarginStart(langLp, WgTheme.dp(this, 6), isAr);
-        langToggle.setOnClickListener(v -> {
-            WireGuardManager.setArabic(this, !isAr);
-            renderScreen();
-        });
-        topBar.addView(langToggle, langLp);
+            Button langToggle = createHeaderChip(WgStrings.langToggleLabel(isAr), theme);
+            langToggle.setContentDescription("wgplus_btn_lang");
+            LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            setMarginStart(langLp, WgTheme.dp(this, 6), isAr);
+            langToggle.setOnClickListener(v -> {
+                WireGuardManager.setArabic(this, !isAr);
+                renderScreen();
+            });
+            topBar.addView(langToggle, langLp);
+        }
 
         screenRoot.addView(topBar);
 
@@ -536,111 +586,178 @@ public class ModuleLauncherActivity extends Activity {
             statusCard.addView(recoveryBox, recLp);
         }
 
-        String manageLabel = hasProfile
-                ? WgStrings.launcherOpenConfigBtn(isAr)
-                : WgStrings.launcherManageSecondaryBtn(isAr);
-        Button openConfigBtn = createActionButton(manageLabel, theme, !hasProfile);
-        openConfigBtn.setContentDescription("wgplus_btn_manage");
-        openConfigBtn.setOnClickListener(v ->
-                WireGuardDialog.show(this, null, sourceApk, this::renderScreen)
-        );
+        final WgPlusCoreService.CoreState coreStateNow = WgPlusCoreService.getState();
+        final boolean coreActiveNow = coreStateNow != WgPlusCoreService.CoreState.STOPPED;
 
-        Button quickWarpBtn = createActionButton(WgStrings.quickWarpBtn(isAr, busyOp), theme, hasProfile);
-        quickWarpBtn.setContentDescription("wgplus_btn_quick_warp");
-        quickWarpBtn.setEnabled(!busyOp);
-        quickWarpBtn.setOnClickListener(v -> launchQuickWarpFlow(isAr, sourceApk));
+        if (!mSettingsOpen) {
+            // Simple tg-ws-proxy style Home: one clean Status + Start/Stop card
+            boolean heroRunning = active || coreActiveNow;
+            String heroLabel = (busyOp || coreStateNow == WgPlusCoreService.CoreState.STARTING)
+                    ? (isAr ? "جاري التشغيل..." : "Starting...")
+                    : (heroRunning ? (isAr ? "متصل ويعمل في الخلفية" : "Running") : (isAr ? "متوقف" : "Stopped"));
+            stateLabel.setText(heroLabel);
 
-        // Adaptive single accentPrimary button: promote 1-Tap Free WARP when zero servers exist
-        Button firstBtn = hasProfile ? openConfigBtn : quickWarpBtn;
-        Button secondBtn = hasProfile ? quickWarpBtn : openConfigBtn;
-
-        LinearLayout.LayoutParams firstLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        firstLp.topMargin = WgTheme.dp(this, 14);
-        statusCard.addView(firstBtn, firstLp);
-
-        LinearLayout.LayoutParams secondLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        secondLp.topMargin = WgTheme.dp(this, 10);
-        statusCard.addView(secondBtn, secondLp);
-
-        LinearLayout.LayoutParams statusCardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        statusCardLp.bottomMargin = WgTheme.dp(this, 16);
-        content.addView(statusCard, statusCardLp);
-
-        // 1b. Pending unverified client signing-certificate approvals (explicit consent instead of silent TOFU)
-        java.util.List<KeepaliveStatusProvider.PendingClientApproval> pendingClients =
-                KeepaliveStatusProvider.getPendingClientApprovals(this);
-        for (final KeepaliveStatusProvider.PendingClientApproval req : pendingClients) {
-            content.addView(buildPendingClientApprovalCard(isAr, theme, cardPad, req), createCardParamsWithBottom(12));
-        }
-
-        // 2. Live Setup Readiness Checklist + Collapsible Quick Guide + Safe Cache Optimizer
-        content.addView(
-                buildReadinessChecklistCard(isAr, theme, cardPad, hasProfile, handshakeStateCode, active, port),
-                createCardParamsWithBottom(16)
-        );
-
-        // 3. Optional Advanced Background Stability Card (collapsed by default)
-        content.addView(buildHybridContinuityCard(isAr, theme, cardPad), createCardParamsWithBottom(12));
-
-        // 3b. Background Core Service toggle (keeps wgplus + wgbridge alive + Quick Settings tile)
-        final WgPlusCoreService.CoreState coreState = WgPlusCoreService.getState();
-        final boolean coreRunning = coreState != WgPlusCoreService.CoreState.STOPPED;
-        String coreBtnLabel = coreRunning
-                ? (isAr ? "إيقاف خدمة الخلفية (" + WgPlusCoreService.getStatusDetail() + ")" : "Stop Background Core (" + WgPlusCoreService.getStatusDetail() + ")")
-                : (isAr ? "تشغيل خدمة الخلفية المستمرة" : "Start Background Core Service");
-        Button coreServiceBtn = createActionButton(coreBtnLabel, theme, !coreRunning);
-        coreServiceBtn.setContentDescription("wgplus_btn_core_service");
-        coreServiceBtn.setOnClickListener(v -> {
-            if (WgPlusCoreService.getState() != WgPlusCoreService.CoreState.STOPPED) {
-                WgPlusCoreService.stop(this);
+            String subText;
+            if (active && port > 0) {
+                String pName = !profileName.isEmpty() ? profileName : "WARP";
+                subText = pName + " · :" + port + "  ·  ↓ " + WireGuardManager.formatBytes(stats.rxBytes)
+                        + "  ↑ " + WireGuardManager.formatBytes(stats.txBytes);
+            } else if (coreActiveNow) {
+                subText = WgPlusCoreService.getStatusDetail();
             } else {
-                WgPlusCoreService.start(this);
+                subText = isAr
+                        ? "اضغط تشغيل أو استخدم أيقونة الإعدادات السريعة"
+                        : "Tap Start or use the Quick Settings tile";
             }
-            mUiHandler.postDelayed(() -> {
-                if (!mDestroyed) {
-                    renderScreen();
+            helper.setText(subText);
+
+            Button primaryToggleBtn = createActionButton(
+                    heroRunning ? (isAr ? "إيقاف" : "Stop") : (isAr ? "تشغيل" : "Start"),
+                    theme,
+                    heroRunning
+            );
+            primaryToggleBtn.setContentDescription("wgplus_btn_primary_toggle");
+            primaryToggleBtn.setOnClickListener(v -> {
+                if (heroRunning) {
+                    WgPlusCoreService.stop(this);
+                    if (active || busyOp) {
+                        WgTunnelStateMachine.disconnect(this, sourceApk, null);
+                    }
+                } else {
+                    WgPlusCoreService.start(this);
                 }
-            }, 250L);
-        });
-        LinearLayout.LayoutParams coreLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        coreLp.bottomMargin = WgTheme.dp(this, 10);
-        content.addView(coreServiceBtn, coreLp);
+                mUiHandler.postDelayed(() -> {
+                    if (!mDestroyed) {
+                        renderScreen();
+                    }
+                }, 250L);
+            });
+            LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            toggleLp.topMargin = WgTheme.dp(this, 16);
+            statusCard.addView(primaryToggleBtn, toggleLp);
 
-        // 4. Sanitized Diagnostics & GitHub Issue Reporter Entry
-        Button diagEntryBtn = createActionButton(WgStrings.diagnosticsBtn(isAr), theme, false);
-        diagEntryBtn.setContentDescription("wgplus_btn_diagnostics");
-        diagEntryBtn.setOnClickListener(v ->
-                WireGuardDialog.showDiagnosticsModal(this, sourceApk, isAr, theme)
-        );
-        LinearLayout.LayoutParams diagLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        diagLp.bottomMargin = WgTheme.dp(this, 10);
-        content.addView(diagEntryBtn, diagLp);
+            LinearLayout.LayoutParams statusCardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            statusCardLp.bottomMargin = WgTheme.dp(this, 16);
+            content.addView(statusCard, statusCardLp);
 
-        // 5. Direct Official Channel Link (@wgplus_official)
-        Button channelEntryBtn = createActionButton(WgStrings.officialChannelBtn(isAr), theme, true);
-        channelEntryBtn.setContentDescription("wgplus_btn_channel");
-        channelEntryBtn.setOnClickListener(v ->
-                WireGuardManager.openOfficialChannel(this, null)
-        );
-        content.addView(channelEntryBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
+            java.util.List<KeepaliveStatusProvider.PendingClientApproval> pendingClients =
+                    KeepaliveStatusProvider.getPendingClientApprovals(this);
+            for (final KeepaliveStatusProvider.PendingClientApproval req : pendingClients) {
+                content.addView(buildPendingClientApprovalCard(isAr, theme, cardPad, req), createCardParamsWithBottom(12));
+            }
+        } else {
+            // Settings Page: all advanced WireGuard Plus controls & cards
+            String manageLabel = hasProfile
+                    ? WgStrings.launcherOpenConfigBtn(isAr)
+                    : WgStrings.launcherManageSecondaryBtn(isAr);
+            Button openConfigBtn = createActionButton(manageLabel, theme, !hasProfile);
+            openConfigBtn.setContentDescription("wgplus_btn_manage");
+            openConfigBtn.setOnClickListener(v ->
+                    WireGuardDialog.show(this, null, sourceApk, this::renderScreen)
+            );
+
+            Button quickWarpBtn = createActionButton(WgStrings.quickWarpBtn(isAr, busyOp), theme, hasProfile);
+            quickWarpBtn.setContentDescription("wgplus_btn_quick_warp");
+            quickWarpBtn.setEnabled(!busyOp);
+            quickWarpBtn.setOnClickListener(v -> launchQuickWarpFlow(isAr, sourceApk));
+
+            Button firstBtn = hasProfile ? openConfigBtn : quickWarpBtn;
+            Button secondBtn = hasProfile ? quickWarpBtn : openConfigBtn;
+
+            LinearLayout.LayoutParams firstLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            firstLp.topMargin = WgTheme.dp(this, 14);
+            statusCard.addView(firstBtn, firstLp);
+
+            LinearLayout.LayoutParams secondLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            secondLp.topMargin = WgTheme.dp(this, 10);
+            statusCard.addView(secondBtn, secondLp);
+
+            LinearLayout.LayoutParams statusCardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            statusCardLp.bottomMargin = WgTheme.dp(this, 16);
+            content.addView(statusCard, statusCardLp);
+
+            // 1b. Pending unverified client signing-certificate approvals
+            java.util.List<KeepaliveStatusProvider.PendingClientApproval> pendingClients =
+                    KeepaliveStatusProvider.getPendingClientApprovals(this);
+            for (final KeepaliveStatusProvider.PendingClientApproval req : pendingClients) {
+                content.addView(buildPendingClientApprovalCard(isAr, theme, cardPad, req), createCardParamsWithBottom(12));
+            }
+
+            // 2. Live Setup Readiness Checklist + Collapsible Quick Guide + Safe Cache Optimizer
+            content.addView(
+                    buildReadinessChecklistCard(isAr, theme, cardPad, hasProfile, handshakeStateCode, active, port),
+                    createCardParamsWithBottom(16)
+            );
+
+            // 3. Optional Advanced Background Stability Card
+            content.addView(buildHybridContinuityCard(isAr, theme, cardPad), createCardParamsWithBottom(12));
+
+            // 3b. Background Core Service toggle
+            final WgPlusCoreService.CoreState coreState = WgPlusCoreService.getState();
+            final boolean coreRunning = coreState != WgPlusCoreService.CoreState.STOPPED;
+            String coreBtnLabel = coreRunning
+                    ? (isAr ? "إيقاف خدمة الخلفية (" + WgPlusCoreService.getStatusDetail() + ")" : "Stop Background Core (" + WgPlusCoreService.getStatusDetail() + ")")
+                    : (isAr ? "تشغيل خدمة الخلفية المستمرة" : "Start Background Core Service");
+            Button coreServiceBtn = createActionButton(coreBtnLabel, theme, !coreRunning);
+            coreServiceBtn.setContentDescription("wgplus_btn_core_service");
+            coreServiceBtn.setOnClickListener(v -> {
+                if (WgPlusCoreService.getState() != WgPlusCoreService.CoreState.STOPPED) {
+                    WgPlusCoreService.stop(this);
+                } else {
+                    WgPlusCoreService.start(this);
+                }
+                mUiHandler.postDelayed(() -> {
+                    if (!mDestroyed) {
+                        renderScreen();
+                    }
+                }, 250L);
+            });
+            LinearLayout.LayoutParams coreLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            coreLp.bottomMargin = WgTheme.dp(this, 10);
+            content.addView(coreServiceBtn, coreLp);
+
+            // 4. Sanitized Diagnostics & GitHub Issue Reporter Entry
+            Button diagEntryBtn = createActionButton(WgStrings.diagnosticsBtn(isAr), theme, false);
+            diagEntryBtn.setContentDescription("wgplus_btn_diagnostics");
+            diagEntryBtn.setOnClickListener(v ->
+                    WireGuardDialog.showDiagnosticsModal(this, sourceApk, isAr, theme)
+            );
+            LinearLayout.LayoutParams diagLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            diagLp.bottomMargin = WgTheme.dp(this, 10);
+            content.addView(diagEntryBtn, diagLp);
+
+            // 5. Direct Official Channel Link (@wgplus_official)
+            Button channelEntryBtn = createActionButton(WgStrings.officialChannelBtn(isAr), theme, true);
+            channelEntryBtn.setContentDescription("wgplus_btn_channel");
+            channelEntryBtn.setOnClickListener(v ->
+                    WireGuardManager.openOfficialChannel(this, null)
+            );
+            content.addView(channelEntryBtn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        }
 
         String verName = WgStrings.VERSION_LABEL;
         try {
