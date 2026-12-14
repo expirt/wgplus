@@ -600,8 +600,8 @@ public class ModuleLauncherActivity extends Activity {
             String subText;
             if (active && port > 0) {
                 String pName = !profileName.isEmpty() ? profileName : "WARP";
-                subText = pName + " · :" + port + "  ·  ↓ " + WireGuardManager.formatBytes(stats.rxBytes)
-                        + "  ↑ " + WireGuardManager.formatBytes(stats.txBytes);
+                subText = pName + " · :" + port + "  ·  ↓ " + WgStrings.formatBytes(isAr, stats.rxBytes)
+                        + "  ↑ " + WgStrings.formatBytes(isAr, stats.txBytes);
             } else if (coreActiveNow) {
                 subText = WgPlusCoreService.getStatusDetail();
             } else {
