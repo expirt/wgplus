@@ -3,4 +3,5 @@
     <string name="app_name">نفق وايرجارد بلس</string>
     <string name="xposed_desc">نفق اتصال ومكالمات وايرجارد وأمنيزيا مدمج لتطبيق تيليجرام وتفرعاته</string>
     <string name="listener_service_name">حارس الاستمرارية الصامت لنفق وايرجارد بلس</string>
+    <string name="quick_tile_label">نواة وايرجارد بلس</string>
 </resources>

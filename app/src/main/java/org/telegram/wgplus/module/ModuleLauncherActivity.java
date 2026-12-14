@@ -591,6 +591,33 @@ public class ModuleLauncherActivity extends Activity {
         // 3. Optional Advanced Background Stability Card (collapsed by default)
         content.addView(buildHybridContinuityCard(isAr, theme, cardPad), createCardParamsWithBottom(12));
 
+        // 3b. Background Core Service toggle (keeps wgplus + wgbridge alive + Quick Settings tile)
+        final WgPlusCoreService.CoreState coreState = WgPlusCoreService.getState();
+        final boolean coreRunning = coreState != WgPlusCoreService.CoreState.STOPPED;
+        String coreBtnLabel = coreRunning
+                ? (isAr ? "إيقاف خدمة الخلفية (" + WgPlusCoreService.getStatusDetail() + ")" : "Stop Background Core (" + WgPlusCoreService.getStatusDetail() + ")")
+                : (isAr ? "تشغيل خدمة الخلفية المستمرة" : "Start Background Core Service");
+        Button coreServiceBtn = createActionButton(coreBtnLabel, theme, !coreRunning);
+        coreServiceBtn.setContentDescription("wgplus_btn_core_service");
+        coreServiceBtn.setOnClickListener(v -> {
+            if (WgPlusCoreService.getState() != WgPlusCoreService.CoreState.STOPPED) {
+                WgPlusCoreService.stop(this);
+            } else {
+                WgPlusCoreService.start(this);
+            }
+            mUiHandler.postDelayed(() -> {
+                if (!mDestroyed) {
+                    renderScreen();
+                }
+            }, 250L);
+        });
+        LinearLayout.LayoutParams coreLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        coreLp.bottomMargin = WgTheme.dp(this, 10);
+        content.addView(coreServiceBtn, coreLp);
+
         // 4. Sanitized Diagnostics & GitHub Issue Reporter Entry
         Button diagEntryBtn = createActionButton(WgStrings.diagnosticsBtn(isAr), theme, false);
         diagEntryBtn.setContentDescription("wgplus_btn_diagnostics");
@@ -643,6 +670,7 @@ public class ModuleLauncherActivity extends Activity {
         if (WgTunnelStateMachine.isBusy() || mQuickWarpBusy) {
             return;
         }
+        WgPlusCoreService.ensureRunning(this);
         WgTunnelStateMachine.startQuickWarp(this, sourceApk, null, false);
     }
 

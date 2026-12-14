@@ -74,6 +74,9 @@ public class BootContinuityReceiver extends BroadcastReceiver {
                 } else {
                     ContinuityBridgeManager.onDeviceBootOrPackageUpdated(appCtx);
                 }
+                if (WgPlusCoreService.isEnabled(appCtx)) {
+                    WgPlusCoreService.ensureRunning(appCtx);
+                }
             } catch (Throwable t) {
                 Log.w(TAG, "Boot continuity restore warning: " + t.getMessage());
             } finally {

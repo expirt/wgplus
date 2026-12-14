@@ -3,4 +3,5 @@
     <string name="app_name">WireGuard Plus</string>
     <string name="xposed_desc">Embedded WireGuard &amp; AmneziaWG tunnel and VoIP call proxy for Telegram and supported clients</string>
     <string name="listener_service_name">WireGuard Plus Silent Continuity Guard</string>
+    <string name="quick_tile_label">WGPlus Core</string>
 </resources>
