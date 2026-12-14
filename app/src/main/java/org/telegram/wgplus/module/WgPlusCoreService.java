@@ -73,6 +73,23 @@ public class WgPlusCoreService extends Service {
     private WifiManager.WifiLock mWifiLock;
     private ConnectivityManager.NetworkCallback mNetworkCallback;
     private volatile String mLastNotifText = "";
+    private final WgTunnelStateMachine.Listener mTunnelListener = snap -> {
+        if (mStarted.get() && isEnabled(this)) {
+            boolean running = NativeBridgeLoader.isLoaded() && safeBridgeIsRunning();
+            if (running) {
+                try {
+                    WireGuardManager.publishWorldReadableSyncBundle(getApplicationContext());
+                    KeepaliveStatusProvider.notifySyncChanged(getApplicationContext());
+                } catch (Throwable ignored) {
+                }
+            }
+            String srcApk = getApplicationInfo() != null ? getApplicationInfo().sourceDir : null;
+            String detail = buildDetailString(getApplicationContext(), srcApk, running);
+            CoreState nextState = running ? CoreState.RUNNING : CoreState.STARTING;
+            updateState(getApplicationContext(), nextState, detail);
+            mMainHandler.post(() -> updateForegroundNotificationIfChanged(detail));
+        }
+    };
 
     public static CoreState getState() {
         return sState;
@@ -172,12 +189,18 @@ public class WgPlusCoreService extends Service {
             return START_NOT_STICKY;
         }
 
+        if (ACTION_START.equals(action)) {
+            WireGuardManager.sUserManuallyStopped = false;
+            WireGuardManager.setAppConnectedDesired(this, true);
+        }
         setEnabled(this, true);
         ensureNotificationChannel();
         promoteForeground("Starting WireGuard Plus core...");
 
         if (mStarted.compareAndSet(false, true)) {
             updateState(this, CoreState.STARTING, "Starting...");
+            String srcApk = getApplicationInfo() != null ? getApplicationInfo().sourceDir : null;
+            WgTunnelStateMachine.addListener(mTunnelListener, getApplicationContext(), srcApk);
             acquirePowerLocks();
             registerNetworkCallback();
             startHealthScheduler();
@@ -207,6 +230,7 @@ public class WgPlusCoreService extends Service {
 
     private void shutdownCore(boolean stopTunnel) {
         mStarted.set(false);
+        WgTunnelStateMachine.removeListener(mTunnelListener);
         if (mScheduler != null) {
             mScheduler.shutdownNow();
             mScheduler = null;
@@ -283,9 +307,9 @@ public class WgPlusCoreService extends Service {
             }
 
             boolean bridgeRunning = NativeBridgeLoader.isLoaded() && safeBridgeIsRunning();
-            if (!bridgeRunning && !WgTunnelStateMachine.isBusy()
-                    && !WireGuardManager.sUserManuallyStopped
-                    && !WireGuardManager.isExplicitlyDisconnectedLocally(appCtx)) {
+            if (!bridgeRunning && !WgTunnelStateMachine.isBusy()) {
+                WireGuardManager.sUserManuallyStopped = false;
+                WireGuardManager.setAppConnectedDesired(appCtx, true);
                 WireGuardManager.TunnelConfig target = WireGuardManager.getConnectedProfile(appCtx, srcApk);
                 if (target == null || !target.hasPeerConfigured()) {
                     target = WireGuardManager.loadConfig(appCtx);
@@ -298,6 +322,13 @@ public class WgPlusCoreService extends Service {
                     WgTunnelStateMachine.startQuickWarp(appCtx, srcApk, null, false);
                 }
                 bridgeRunning = NativeBridgeLoader.isLoaded() && safeBridgeIsRunning();
+            }
+            if (bridgeRunning) {
+                try {
+                    WireGuardManager.publishWorldReadableSyncBundle(appCtx);
+                    KeepaliveStatusProvider.notifySyncChanged(appCtx);
+                } catch (Throwable ignored) {
+                }
             }
 
             String detail = buildDetailString(appCtx, srcApk, bridgeRunning);
